@@ -93,9 +93,12 @@ func initializeStrategy(algorithm string) (balancer.Strategy, error) {
 	case "weighted-round-robin":
 		return balancer.NewWeightedRoundRobin(), nil
 
+	case "least-connections":
+		return balancer.NewLeastConnections(), nil
+
 	default:
 		return nil, fmt.Errorf(
-			"algorithm not implemented: %s",
+			"unsupported algorithm: %s",
 			algorithm,
 		)
 	}
