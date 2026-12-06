@@ -1,10 +1,15 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"gobalance/internal/backend"
@@ -49,7 +54,7 @@ func main() {
 	log.Printf("Algorithm: %s", cfg.Algorithm)
 	log.Printf("Configured backends: %d", len(cfg.Backends))
 
-	if err := server.ListenAndServe(); err != nil {
+	if err := runServer(server); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -102,4 +107,48 @@ func initializeStrategy(algorithm string) (balancer.Strategy, error) {
 			algorithm,
 		)
 	}
+}
+
+func runServer(server *http.Server) error {
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stop()
+
+	serverErrors := make(chan error, 1)
+
+	go func() {
+		serverErrors <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErrors:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+
+	case <-ctx.Done():
+		stop()
+		log.Println("Shutdown signal received")
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(
+		context.Background(),
+		15*time.Second,
+	)
+	defer cancel()
+
+	log.Println("Waiting for active requests to finish...")
+
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		server.Close()
+		return fmt.Errorf("graceful shutdown failed: %w", err)
+	}
+
+	log.Println("GoBalancer shut down successfully")
+
+	return nil
 }

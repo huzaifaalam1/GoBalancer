@@ -1,7 +1,11 @@
 package backend
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -63,26 +67,59 @@ func NewBackend(name, rawURL string, weight int) (*Backend, error) {
 	}
 
 	b.Proxy = &httputil.ReverseProxy{
+		Transport: proxyTransport,
+
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			r.SetXForwarded()
 		},
-		ErrorHandler: func(
-			w http.ResponseWriter,
-			r *http.Request,
-			err error,
-		) {
-			b.FailedRequests.Add(1)
 
-			http.Error(
-				w,
-				"Backend unavailable",
-				http.StatusBadGateway,
-			)
-		},
+		ErrorHandler: b.handleProxyError,
 	}
 
 	b.Healthy.Store(true)
 
 	return b, nil
+}
+
+func (b *Backend) handleProxyError(
+	w http.ResponseWriter,
+	r *http.Request,
+	err error,
+) {
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		log.Printf(
+			"Client canceled request to %s",
+			b.Name,
+		)
+		return
+	}
+
+	b.FailedRequests.Add(1)
+
+	log.Printf(
+		"Proxy error | Backend: %s | Method: %s | Path: %s | Error: %v",
+		b.Name,
+		r.Method,
+		r.URL.Path,
+		err,
+	)
+
+	var netErr net.Error
+
+	if errors.Is(err, context.DeadlineExceeded) ||
+		(errors.As(err, &netErr) && netErr.Timeout()) {
+		http.Error(
+			w,
+			"Backend request timed out",
+			http.StatusGatewayTimeout,
+		)
+		return
+	}
+
+	http.Error(
+		w,
+		"Backend unavailable",
+		http.StatusBadGateway,
+	)
 }

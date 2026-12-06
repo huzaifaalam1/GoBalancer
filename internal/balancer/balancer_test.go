@@ -132,3 +132,43 @@ func TestBalancerRequestCounters(t *testing.T) {
 		t.Error("expected no failed requests")
 	}
 }
+
+func TestBalancerFailedRequestCounters(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		},
+	))
+
+	target := server.URL
+	server.Close()
+
+	b, err := backend.NewBackend("failed-backend", target, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pool := backend.NewPool([]*backend.Backend{b})
+	lb := NewBalancer(pool, NewRoundRobin())
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+
+	lb.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("expected 502, got %d", rec.Code)
+	}
+
+	if b.ActiveRequests.Load() != 0 {
+		t.Error("active request counter was not released")
+	}
+
+	if b.TotalRequests.Load() != 1 {
+		t.Error("expected one total request")
+	}
+
+	if b.FailedRequests.Load() != 1 {
+		t.Error("expected one failed request")
+	}
+}
