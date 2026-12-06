@@ -1,0 +1,15 @@
+Total requests: 2000
+Successful requests: 2000
+Failed requests: 0
+Duration: 1.226s
+Throughput: 1630.91 req/s
+Mean latency: 29.95 ms
+P50: 11.30 ms
+P95: 101.74 ms
+P99: 102.76 ms
+Maximum latency: 133.62 ms
+
+Backend distribution:
+backend-1: 694
+backend-2: 625
+backend-3: 681
