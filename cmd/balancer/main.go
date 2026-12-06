@@ -90,6 +90,9 @@ func initializeStrategy(algorithm string) (balancer.Strategy, error) {
 	case "round-robin":
 		return balancer.NewRoundRobin(), nil
 
+	case "weighted-round-robin":
+		return balancer.NewWeightedRoundRobin(), nil
+
 	default:
 		return nil, fmt.Errorf(
 			"algorithm not implemented: %s",
