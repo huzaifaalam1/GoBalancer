@@ -341,50 +341,76 @@ func TestIntegrationLeastConnections(t *testing.T) {
 }
 
 func TestIntegrationFailoverAndRecovery(t *testing.T) {
-	system := newTestSystem(
-		t,
-		balancer.NewRoundRobin(),
-		"round-robin",
-	)
-
-	// Simulate backend 2 becoming unavailable.
-	system.available[1].Store(false)
-
-	system.waitForHealthy(t, 2)
-
-	for i := 0; i < 10; i++ {
-		status, name := system.request(t, "/")
-
-		if status != http.StatusOK {
-			t.Fatalf("Expected HTTP 200, got %d", status)
-		}
-
-		if name == "backend-2" {
-			t.Fatal("Request routed to an unhealthy backend")
-		}
+	testCases := []struct {
+		name     string
+		strategy balancer.Strategy
+	}{
+		{
+			name:     "round-robin",
+			strategy: balancer.NewRoundRobin(),
+		},
+		{
+			name:     "weighted-round-robin",
+			strategy: balancer.NewWeightedRoundRobin(),
+		},
+		{
+			name:     "least-connections",
+			strategy: balancer.NewLeastConnections(),
+		},
 	}
 
-	// Restore backend 2.
-	system.available[1].Store(true)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			system := newTestSystem(t, tc.strategy, tc.name)
 
-	system.waitForHealthy(t, 3)
+			// Simulate backend 2 becoming unavailable.
+			system.available[1].Store(false)
+			system.waitForHealthy(t, 2)
 
-	recovered := false
+			counts := make(map[string]int)
 
-	for i := 0; i < 3; i++ {
-		status, name := system.request(t, "/")
+			for i := 0; i < 10; i++ {
+				status, name := system.request(t, "/")
 
-		if status != http.StatusOK {
-			t.Fatalf("Expected HTTP 200, got %d", status)
-		}
+				if status != http.StatusOK {
+					t.Fatalf("Expected HTTP 200, got %d", status)
+				}
 
-		if name == "backend-2" {
-			recovered = true
-		}
-	}
+				if name != "backend-1" && name != "backend-3" {
+					t.Fatalf("Unexpected backend: %s", name)
+				}
 
-	if !recovered {
-		t.Fatal("Recovered backend did not rejoin rotation")
+				counts[name]++
+			}
+
+			if tc.name == "weighted-round-robin" {
+				if counts["backend-1"] != 8 || counts["backend-3"] != 2 {
+					t.Fatalf("Incorrect weighted failover distribution: %v", counts)
+				}
+			}
+
+			// Restore backend 2.
+			system.available[1].Store(true)
+			system.waitForHealthy(t, 3)
+
+			recovered := false
+
+			for i := 0; i < 14; i++ {
+				status, name := system.request(t, "/")
+
+				if status != http.StatusOK {
+					t.Fatalf("Expected HTTP 200, got %d", status)
+				}
+
+				if name == "backend-2" {
+					recovered = true
+				}
+			}
+
+			if !recovered {
+				t.Fatal("Recovered backend did not rejoin rotation")
+			}
+		})
 	}
 }
 
