@@ -1,6 +1,8 @@
 package backend
 
 import (
+	"fmt"
+	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"sync/atomic"
@@ -37,4 +39,50 @@ func (b *Backend) Snapshot() BackendStats {
 		TotalRequests:  b.TotalRequests.Load(),
 		FailedRequests: b.FailedRequests.Load(),
 	}
+}
+
+func NewBackend(name, rawURL string, weight int) (*Backend, error) {
+	target, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid backend URL: %w", err)
+	}
+
+	if target.Host == "" ||
+		(target.Scheme != "http" && target.Scheme != "https") {
+		return nil, fmt.Errorf("invalid backend URL: %s", rawURL)
+	}
+
+	if weight <= 0 {
+		return nil, fmt.Errorf("backend weight must be positive")
+	}
+
+	b := &Backend{
+		Name:   name,
+		URL:    target,
+		Weight: weight,
+	}
+
+	b.Proxy = &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.SetXForwarded()
+		},
+		ErrorHandler: func(
+			w http.ResponseWriter,
+			r *http.Request,
+			err error,
+		) {
+			b.FailedRequests.Add(1)
+
+			http.Error(
+				w,
+				"Backend unavailable",
+				http.StatusBadGateway,
+			)
+		},
+	}
+
+	b.Healthy.Store(true)
+
+	return b, nil
 }
