@@ -1,0 +1,27 @@
+{
+  "port": 8080,
+  "admin_port": 9090,
+  "algorithm": "round-robin",
+  "health_check": {
+    "interval_seconds": 3,
+    "timeout_seconds": 1,
+    "path": "/health"
+  },
+  "backends": [
+    {
+      "name": "backend-1",
+      "url": "http://localhost:8081",
+      "weight": 4
+    },
+    {
+      "name": "backend-2",
+      "url": "http://localhost:8082",
+      "weight": 2
+    },
+    {
+      "name": "backend-3",
+      "url": "http://localhost:8083",
+      "weight": 1
+    }
+  ]
+}
