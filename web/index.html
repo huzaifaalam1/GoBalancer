@@ -1,0 +1,236 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>GoBalancer | Monitoring Dashboard</title>
+
+    <link rel="stylesheet" href="styles.css">
+    <script src="dashboard.js" defer></script>
+</head>
+
+<body>
+
+    <!-- Dashboard header -->
+    <header class="header">
+        <div class="header-content">
+
+            <div class="brand">
+                <div class="brand-logo">GB</div>
+
+                <div>
+                    <h1>GoBalancer</h1>
+                    <p>Infrastructure Control Center</p>
+                </div>
+            </div>
+
+            <div class="connection-status"
+                 id="connection-status"
+                 role="status">
+
+                <span class="status-dot" id="connection-dot"></span>
+
+                <span id="connection-text">Connecting...</span>
+            </div>
+
+        </div>
+    </header>
+
+    <main class="container">
+
+        <!-- Overview heading -->
+        <section class="section-heading">
+            <div>
+                <h2>System Overview</h2>
+                <p>Real-time load balancing and backend monitoring</p>
+            </div>
+
+            <div class="refresh-info">
+                Last updated:
+                <span id="last-updated">--</span>
+            </div>
+        </section>
+
+        <!-- Global metrics -->
+        <section class="metrics-grid">
+
+            <article class="metric-card">
+                <p class="metric-label">Assigned Requests</p>
+
+                <h3 class="metric-value" id="total-requests">--</h3>
+
+                <p class="metric-description">
+                    Requests assigned since startup
+                </p>
+            </article>
+
+            <article class="metric-card">
+                <p class="metric-label">Healthy Backends</p>
+
+                <h3 class="metric-value" id="healthy-backends">--</h3>
+
+                <p class="metric-description">
+                    Available backend servers
+                </p>
+            </article>
+
+            <article class="metric-card">
+                <p class="metric-label">Active Requests</p>
+
+                <h3 class="metric-value" id="active-requests">--</h3>
+
+                <p class="metric-description">
+                    Requests currently being processed
+                </p>
+            </article>
+
+            <article class="metric-card">
+                <p class="metric-label">Proxy Failures</p>
+
+                <h3 class="metric-value" id="failed-requests">--</h3>
+
+                <p class="metric-description">
+                    Recorded forwarding failures
+                </p>
+            </article>
+
+            <article class="metric-card">
+                <p class="metric-label">Requests / Second</p>
+
+                <h3 class="metric-value" id="requests-per-second">--</h3>
+
+                <p class="metric-description">
+                    Current assignment rate
+                </p>
+            </article>
+
+            <article class="metric-card">
+                <p class="metric-label">Uptime</p>
+
+                <h3 class="metric-value" id="uptime">--</h3>
+
+                <p class="metric-description">
+                    Time since monitoring started
+                </p>
+            </article>
+
+        </section>
+
+        <!-- Routing algorithm -->
+        <section class="algorithm-panel">
+
+            <div>
+                <p class="metric-label">Routing Algorithm</p>
+
+                <h3 id="algorithm">--</h3>
+            </div>
+
+            <span class="algorithm-badge">
+                Layer 7 HTTP
+            </span>
+
+        </section>
+
+        <!-- Backend server cards -->
+        <section class="section">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Backend Infrastructure</h2>
+                    <p>Server availability and individual statistics</p>
+                </div>
+
+                <span id="backend-count">-- servers</span>
+            </div>
+
+            <div class="backend-grid" id="backend-grid">
+
+                <p class="empty-state">
+                    Waiting for backend statistics...
+                </p>
+
+            </div>
+
+        </section>
+
+        <!-- Traffic charts -->
+        <section class="charts-grid">
+
+            <article class="panel">
+
+                <div class="panel-heading">
+                    <h2>Traffic Distribution</h2>
+                    <p>Cumulative request share by backend</p>
+                </div>
+
+                <div id="distribution-chart">
+                    <p class="empty-state">
+                        Waiting for traffic data...
+                    </p>
+                </div>
+
+            </article>
+
+            <article class="panel">
+
+                <div class="panel-heading">
+                    <h2>Traffic Activity</h2>
+                    <p>Request assignment rate over recent samples</p>
+                </div>
+
+                <canvas
+                    id="traffic-chart"
+                    width="600"
+                    height="240"
+                    role="img"
+                    aria-label="Request assignment rate over time">
+                    Traffic activity chart
+                </canvas>
+
+            </article>
+
+        </section>
+
+        <!-- Health event history -->
+        <section class="panel events-panel">
+
+            <div class="panel-heading events-heading">
+
+                <div>
+                    <h2>Recent Health Events</h2>
+                    <p>Observed backend failures and recovery</p>
+                </div>
+
+                <button id="clear-events" type="button">
+                    Clear Events
+                </button>
+
+            </div>
+
+            <div id="event-list">
+
+                <p class="empty-state">
+                    No health events recorded yet.
+                </p>
+
+            </div>
+
+        </section>
+
+    </main>
+
+    <!-- Dashboard footer -->
+    <footer class="footer">
+
+        <span>GoBalancer v1.0</span>
+
+        <span>CSC 372 — Comparative Programming Languages</span>
+
+        <span>Auto-refresh: 1 second</span>
+
+    </footer>
+
+</body>
+</html>
