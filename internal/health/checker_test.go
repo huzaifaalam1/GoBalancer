@@ -247,3 +247,29 @@ func TestCheckerCancellation(t *testing.T) {
 		t.Fatal("Health checker did not stop after cancellation")
 	}
 }
+
+// TestBackendBodyTimeout verifies that a stalled response body
+// marks a backend unhealthy even after receiving HTTP 200.
+func TestBackendBodyTimeout(t *testing.T) {
+	server := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+
+			<-r.Context().Done()
+		}),
+	)
+	defer server.Close()
+
+	b := createBackend(t, "slow-body-backend", server.URL)
+	b.Healthy.Store(true)
+
+	pool := backend.NewPool([]*backend.Backend{b})
+	checker := NewChecker(pool, testConfig())
+
+	checker.checkAll(context.Background())
+
+	if b.Healthy.Load() {
+		t.Fatal("Expected backend with timed-out response body to be unhealthy")
+	}
+}

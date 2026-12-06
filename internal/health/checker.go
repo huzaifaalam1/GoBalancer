@@ -146,7 +146,13 @@ func (c *Checker) checkBackend(
 	defer resp.Body.Close()
 
 	// Drain a small health response to allow connection reuse.
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)); err != nil {
+		if ctx.Err() == nil {
+			c.updateHealth(b, false, err.Error())
+		}
+
+		return
+	}
 
 	if ctx.Err() != nil {
 		return
