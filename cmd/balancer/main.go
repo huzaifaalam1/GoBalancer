@@ -15,6 +15,8 @@ import (
 	"gobalance/internal/backend"
 	"gobalance/internal/balancer"
 	"gobalance/internal/config"
+	"gobalance/internal/health"
+	"gobalance/internal/metrics"
 )
 
 func main() {
@@ -43,6 +45,9 @@ func main() {
 
 	lb := balancer.NewBalancer(pool, strategy)
 
+	checker := health.NewChecker(pool, cfg.HealthCheck)
+	collector := metrics.NewMetrics(pool, cfg.Algorithm)
+
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
 		Handler:           lb,
@@ -50,11 +55,14 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
+	adminServer := initializeAdminServer(cfg.AdminPort, collector)
+
 	log.Printf("GoBalancer starting on port %d", cfg.Port)
 	log.Printf("Algorithm: %s", cfg.Algorithm)
 	log.Printf("Configured backends: %d", len(cfg.Backends))
+	log.Printf("Admin dashboard: http://127.0.0.1:%d", cfg.AdminPort)
 
-	if err := runServer(server); err != nil {
+	if err := runServers(server, adminServer, checker); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -76,6 +84,9 @@ func initializeBackends(cfg *config.Config) (*backend.Pool, error) {
 				err,
 			)
 		}
+
+		// Backends must pass a health check before receiving traffic.
+		b.Healthy.Store(false)
 
 		backends = append(backends, b)
 
@@ -109,7 +120,28 @@ func initializeStrategy(algorithm string) (balancer.Strategy, error) {
 	}
 }
 
-func runServer(server *http.Server) error {
+func initializeAdminServer(
+	port int,
+	collector *metrics.Metrics,
+) *http.Server {
+	mux := http.NewServeMux()
+
+	mux.Handle("/admin/stats", collector)
+	mux.Handle("/", http.FileServer(http.Dir("web")))
+
+	return &http.Server{
+		Addr:              fmt.Sprintf("127.0.0.1:%d", port),
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+}
+
+func runServers(
+	server *http.Server,
+	adminServer *http.Server,
+	checker *health.Checker,
+) error {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
@@ -117,23 +149,48 @@ func runServer(server *http.Server) error {
 	)
 	defer stop()
 
-	serverErrors := make(chan error, 1)
+	servers := []*http.Server{server, adminServer}
+	serverErrors := make(chan error, len(servers))
+	checkerDone := make(chan struct{})
 
+	// Start the background health checker.
 	go func() {
-		serverErrors <- server.ListenAndServe()
+		defer close(checkerDone)
+		checker.Run(ctx)
 	}()
 
+	// Start both HTTP servers concurrently.
+	for _, srv := range servers {
+		go func(s *http.Server) {
+			err := s.ListenAndServe()
+
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				serverErrors <- fmt.Errorf(
+					"server %s failed: %w",
+					s.Addr,
+					err,
+				)
+				return
+			}
+
+			serverErrors <- nil
+		}(srv)
+	}
+
+	var runErr error
+
 	select {
-	case err := <-serverErrors:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return err
+	case runErr = <-serverErrors:
+		if runErr != nil {
+			log.Printf("Server error: %v", runErr)
 		}
-		return nil
 
 	case <-ctx.Done():
-		stop()
 		log.Println("Shutdown signal received")
 	}
+
+	// Cancel the health checker and restore signal handling.
+	stop()
 
 	shutdownCtx, cancel := context.WithTimeout(
 		context.Background(),
@@ -143,12 +200,41 @@ func runServer(server *http.Server) error {
 
 	log.Println("Waiting for active requests to finish...")
 
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		server.Close()
-		return fmt.Errorf("graceful shutdown failed: %w", err)
+	shutdownErrors := make(chan error, len(servers))
+
+	// Shut down both HTTP servers concurrently.
+	for _, srv := range servers {
+		go func(s *http.Server) {
+			shutdownErrors <- shutdownServer(shutdownCtx, s)
+		}(srv)
+	}
+
+	for range servers {
+		runErr = errors.Join(runErr, <-shutdownErrors)
+	}
+
+	// Wait for the health checker to finish.
+	<-checkerDone
+
+	if runErr != nil {
+		return runErr
 	}
 
 	log.Println("GoBalancer shut down successfully")
+
+	return nil
+}
+
+func shutdownServer(ctx context.Context, server *http.Server) error {
+	if err := server.Shutdown(ctx); err != nil {
+		server.Close()
+
+		return fmt.Errorf(
+			"graceful shutdown failed for %s: %w",
+			server.Addr,
+			err,
+		)
+	}
 
 	return nil
 }
