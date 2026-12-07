@@ -1,25 +1,54 @@
+/*
+ * Authors: Syed Muhammad Huzaifa Alam, Safwan Asif
+ * Course: CSC 372 - Comparative Programming Languages
+ * Assignment: Final Project - GoBalancer
+ * Institution: University of Arizona
+ * Instructor: Prof. Lester I. McCann
+ * Graduate TA: Muhammad Bilal
+ * Undergraduate TAs: Hansen Pranata, Claire Srodawa
+ * Due date: December 7, 2026
+ * File: web/styles.css
+ *
+ * Description: Defines responsive dashboard layouts, colors, status indicators and chart styling.
+ * Operational requirements: Modern browser; serve web/ through the Go admin server; metrics endpoint /admin/stats.
+ * Known limitations: No additional file-specific defect identified in the baseline; see README for project limitations.
+ */
+
 
 /* =========================================
    GoBalancer - Monitoring Dashboard
    ========================================= */
 
 :root {
+    /* Page background. */
     --background: #0b1120;
+    /* Panel background. */
     --surface: #111827;
+    /* Secondary panel background. */
     --surface-light: #1a2436;
+    /* Panel outline. */
     --border: #263247;
 
+    /* Primary text. */
     --text-primary: #f1f5f9;
+    /* Secondary labels. */
     --text-secondary: #94a3b8;
+    /* Muted explanatory text. */
     --text-muted: #64748b;
 
+    /* Primary highlight. */
     --accent: #22d3ee;
+    /* Darker accent. */
     --accent-dark: #0891b2;
 
+    /* Healthy state. */
     --success: #4ade80;
+    /* Failure state. */
     --danger: #f87171;
+    /* Pending or degraded state. */
     --warning: #fbbf24;
 
+    /* Standard panel corner radius. */
     --radius: 12px;
 }
 

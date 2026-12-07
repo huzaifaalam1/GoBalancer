@@ -1,5 +1,12 @@
 # GoBalancer
 
+- **Authors:** Syed Muhammad Huzaifa Alam and Safwan Asif
+- **Course:** CSC 372 — Comparative Programming Languages
+- **Instructor:** Prof. Lester I. McCann
+- **Graduate TA:** Muhammad Bilal
+- **Undergraduate TAs:** Hansen Pranata, Claire Srodawa
+- **Due Date:** December 7, 2026
+
 A concurrent Layer 7 HTTP load balancer written in Go, featuring configurable
 routing strategies, automatic backend health monitoring, failure recovery,
 and a real-time monitoring dashboard.
@@ -796,7 +803,7 @@ Potential future improvements include:
 
 ## Team Contributions
 
-### Developer 1 — Core Load Balancing Engine
+### Syed Muhammad Huzaifa Alam — Core Load Balancing Engine
 
 - Backend model and thread-safe backend pool
 - HTTP reverse proxy
@@ -813,7 +820,7 @@ Potential future improvements include:
 
 Development branch: `load-balancing-engine`
 
-### Developer 2 — Reliability and Monitoring
+### Safwan Asif — Reliability and Monitoring
 
 - Configurable backend HTTP server
 - Concurrent periodic health checks

@@ -1,3 +1,19 @@
+/*
+ * Authors: Syed Muhammad Huzaifa Alam, Safwan Asif
+ * Course: CSC 372 - Comparative Programming Languages
+ * Assignment: Final Project - GoBalancer
+ * Institution: University of Arizona
+ * Instructor: Prof. Lester I. McCann
+ * Graduate TA: Muhammad Bilal
+ * Undergraduate TAs: Hansen Pranata, Claire Srodawa
+ * Due date: December 7, 2026
+ * File: internal/metrics/metrics_test.go
+ *
+ * Description: Tests metrics behavior using Go testing fixtures and assertions.
+ * Operational requirements: Go 1.27.4; run go test from the repository root. Tests create their own fixtures.
+ * Known limitations: No additional file-specific defect identified in the baseline; see README for project limitations.
+ */
+
 package metrics
 
 import (
@@ -12,6 +28,20 @@ import (
 )
 
 // createTestBackend creates a backend with predefined statistics.
+/*
+ * createTestBackend: Create a backend fixture for the current test.
+ * Preconditions: Test handle and fixture values are supplied.
+ * Postconditions: Returns initialized fixture or fails the test.
+ * Parameters:
+ *     t (IN/OUT) - test handle for assertions and cleanup.
+ *     name (IN) - backend identity.
+ *     address (IN) - backend URL text.
+ *     healthy (IN) - desired availability state.
+ *     total (IN) - assigned request count.
+ *     active (IN) - active request count.
+ *     failed (IN) - failed request count.
+ * Returns: Pointer to the constructed backend fixture.
+ */
 func createTestBackend(
 	t *testing.T,
 	name string,
@@ -23,12 +53,14 @@ func createTestBackend(
 ) *backend.Backend {
 	t.Helper()
 
+	// parsedURL: parsed backend destination URL; err: error returned by the operation.
 	parsedURL, err := url.Parse(address)
 
 	if err != nil {
 		t.Fatalf("Failed to parse URL: %v", err)
 	}
 
+	// b: backend under consideration.
 	b := &backend.Backend{
 		Name:   name,
 		URL:    parsedURL,
@@ -44,25 +76,39 @@ func createTestBackend(
 }
 
 // TestMetricsAggregation verifies the combined backend statistics.
+/*
+ * TestMetricsAggregation: Verify aggregate counters and healthy/unhealthy totals match backend fixtures.
+ * Preconditions: Go test supplies a valid test handle.
+ * Postconditions: Reports assertion failures through the test handle; registered cleanup runs.
+ * Parameters:
+ *     t (IN/OUT) - test handle for assertions and cleanup.
+ * Returns: None.
+ */
 func TestMetricsAggregation(t *testing.T) {
+	// b1: first backend fixture.
 	b1 := createTestBackend(
 		t, "backend-1", "http://localhost:8081",
 		true, 400, 5, 0,
 	)
 
+	// b2: second backend fixture.
 	b2 := createTestBackend(
 		t, "backend-2", "http://localhost:8082",
 		false, 200, 0, 3,
 	)
 
+	// b3: third backend fixture.
 	b3 := createTestBackend(
 		t, "backend-3", "http://localhost:8083",
 		true, 100, 2, 0,
 	)
 
+	// pool: shared backend pool.
 	pool := backend.NewPool([]*backend.Backend{b1, b2, b3})
+	// m: metrics handler used by the test.
 	m := NewMetrics(pool, "round-robin")
 
+	// stats: observed or accumulated backend statistics.
 	stats := m.collect()
 
 	if stats.TotalBackends != 3 {
@@ -103,21 +149,34 @@ func TestMetricsAggregation(t *testing.T) {
 }
 
 // TestMetricsHTTPResponse verifies the HTTP and JSON response.
+/*
+ * TestMetricsHTTPResponse: Verify the HTTP handler returns the expected JSON metrics response.
+ * Preconditions: Go test supplies a valid test handle.
+ * Postconditions: Reports assertion failures through the test handle; registered cleanup runs.
+ * Parameters:
+ *     t (IN/OUT) - test handle for assertions and cleanup.
+ * Returns: None.
+ */
 func TestMetricsHTTPResponse(t *testing.T) {
+	// b: backend under consideration.
 	b := createTestBackend(
 		t, "backend-1", "http://localhost:8081",
 		true, 50, 2, 1,
 	)
 
+	// pool: shared backend pool.
 	pool := backend.NewPool([]*backend.Backend{b})
+	// m: metrics handler used by the test.
 	m := NewMetrics(pool, "round-robin")
 
+	// req: HTTP request.
 	req := httptest.NewRequest(
 		http.MethodGet,
 		"/admin/stats",
 		nil,
 	)
 
+	// recorder: HTTP response recorder.
 	recorder := httptest.NewRecorder()
 
 	m.ServeHTTP(recorder, req)
@@ -134,8 +193,10 @@ func TestMetricsHTTPResponse(t *testing.T) {
 		t.Error("Expected no-store cache control")
 	}
 
+	// stats: observed or accumulated backend statistics.
 	var stats StatsResponse
 
+	// err: error returned by the operation.
 	if err := json.Unmarshal(recorder.Body.Bytes(), &stats); err != nil {
 		t.Fatalf("Invalid JSON response: %v", err)
 	}
@@ -151,16 +212,28 @@ func TestMetricsHTTPResponse(t *testing.T) {
 }
 
 // TestMetricsMethodNotAllowed verifies unsupported HTTP methods.
+/*
+ * TestMetricsMethodNotAllowed: Verify a non-GET request is rejected.
+ * Preconditions: Go test supplies a valid test handle.
+ * Postconditions: Reports assertion failures through the test handle; registered cleanup runs.
+ * Parameters:
+ *     t (IN/OUT) - test handle for assertions and cleanup.
+ * Returns: None.
+ */
 func TestMetricsMethodNotAllowed(t *testing.T) {
+	// pool: shared backend pool.
 	pool := backend.NewPool(nil)
+	// m: metrics handler used by the test.
 	m := NewMetrics(pool, "round-robin")
 
+	// req: HTTP request.
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/admin/stats",
 		nil,
 	)
 
+	// recorder: HTTP response recorder.
 	recorder := httptest.NewRecorder()
 
 	m.ServeHTTP(recorder, req)
@@ -175,10 +248,21 @@ func TestMetricsMethodNotAllowed(t *testing.T) {
 }
 
 // TestMetricsEmptyPool verifies behavior when no backends exist.
+/*
+ * TestMetricsEmptyPool: Verify an empty pool produces zero backend and request counts.
+ * Preconditions: Go test supplies a valid test handle.
+ * Postconditions: Reports assertion failures through the test handle; registered cleanup runs.
+ * Parameters:
+ *     t (IN/OUT) - test handle for assertions and cleanup.
+ * Returns: None.
+ */
 func TestMetricsEmptyPool(t *testing.T) {
+	// pool: shared backend pool.
 	pool := backend.NewPool(nil)
+	// m: metrics handler used by the test.
 	m := NewMetrics(pool, "round-robin")
 
+	// stats: observed or accumulated backend statistics.
 	stats := m.collect()
 
 	if stats.TotalBackends != 0 ||
@@ -192,15 +276,27 @@ func TestMetricsEmptyPool(t *testing.T) {
 }
 
 // TestMetricsLiveUpdates verifies that metrics are not stale.
+/*
+ * TestMetricsLiveUpdates: Verify updated counters are reflected in later metrics responses.
+ * Preconditions: Go test supplies a valid test handle.
+ * Postconditions: Reports assertion failures through the test handle; registered cleanup runs.
+ * Parameters:
+ *     t (IN/OUT) - test handle for assertions and cleanup.
+ * Returns: None.
+ */
 func TestMetricsLiveUpdates(t *testing.T) {
+	// b: backend under consideration.
 	b := createTestBackend(
 		t, "backend-1", "http://localhost:8081",
 		true, 10, 0, 0,
 	)
 
+	// pool: shared backend pool.
 	pool := backend.NewPool([]*backend.Backend{b})
+	// m: metrics handler used by the test.
 	m := NewMetrics(pool, "round-robin")
 
+	// initialStats: baseline metrics before the operation.
 	initialStats := m.collect()
 
 	if initialStats.TotalRequests != 10 {
@@ -210,6 +306,7 @@ func TestMetricsLiveUpdates(t *testing.T) {
 	b.TotalRequests.Add(5)
 	pool.SetHealth(b, false)
 
+	// updatedStats: metrics after the tested operation.
 	updatedStats := m.collect()
 
 	if updatedStats.TotalRequests != 15 {
@@ -223,20 +320,39 @@ func TestMetricsLiveUpdates(t *testing.T) {
 }
 
 // TestMetricsConcurrentAccess checks metrics collection while counters change.
+/*
+ * TestMetricsConcurrentAccess: Exercise concurrent metrics access to shared state.
+ * Preconditions: Go test supplies a valid test handle.
+ * Postconditions: Reports assertion failures through the test handle; registered cleanup runs.
+ * Parameters:
+ *     t (IN/OUT) - test handle for assertions and cleanup.
+ * Returns: None.
+ */
 func TestMetricsConcurrentAccess(t *testing.T) {
+	// b: backend under consideration.
 	b := createTestBackend(
 		t, "backend-1", "http://localhost:8081",
 		true, 0, 0, 0,
 	)
 
+	// pool: shared backend pool.
 	pool := backend.NewPool([]*backend.Backend{b})
+	// m: metrics handler used by the test.
 	m := NewMetrics(pool, "round-robin")
 
+	// wg: wait group tracking concurrent workers.
 	var wg sync.WaitGroup
 
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
 
+		/*
+		 * Metrics worker: exercise the shared monitoring state concurrently.
+		 * Preconditions: Enclosing operation has initialized the captured state.
+		 * Postconditions: Worker completion is signaled.
+		 * Parameters: None.
+		 * Returns: None.
+		 */
 		go func() {
 			defer wg.Done()
 
@@ -249,6 +365,7 @@ func TestMetricsConcurrentAccess(t *testing.T) {
 
 	wg.Wait()
 
+	// stats: observed or accumulated backend statistics.
 	stats := m.collect()
 
 	if stats.TotalRequests != 1000 {

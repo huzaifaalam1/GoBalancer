@@ -1,3 +1,19 @@
+/*
+ * Authors: Syed Muhammad Huzaifa Alam, Safwan Asif
+ * Course: CSC 372 - Comparative Programming Languages
+ * Assignment: Final Project - GoBalancer
+ * Institution: University of Arizona
+ * Instructor: Prof. Lester I. McCann
+ * Graduate TA: Muhammad Bilal
+ * Undergraduate TAs: Hansen Pranata, Claire Srodawa
+ * Due date: December 7, 2026
+ * File: web/dashboard.js
+ *
+ * Description: Polls the metrics API, renders backend cards and charts, and tracks observed health transitions in browser memory.
+ * Operational requirements: Modern browser; serve web/ through the Go admin server; metrics endpoint /admin/stats.
+ * Known limitations: History is browser-local and resets on reload; polling may miss short health transitions.
+ */
+
 
 // ==========================================
 // GoBalancer - Monitoring Dashboard
@@ -5,38 +21,76 @@
 
 "use strict";
 
+// same-origin metrics endpoint.
 const API_URL = "/admin/stats";
+// delay between completed polls in milliseconds.
 const REFRESH_INTERVAL = 1000;
+// maximum retained traffic samples.
 const MAX_HISTORY = 60;
+// maximum retained health transitions.
 const MAX_EVENTS = 30;
 
 // Dashboard state.
+// assigned-request count from the previous valid sample.
 let previousRequests = null;
+// previous sample time in milliseconds.
 let previousTimestamp = null;
+// previous observed monitoring uptime.
 let previousUptime = null;
 
+// last observed health state by backend URL.
 const backendHealth = new Map();
 
+// bounded list of recent rate samples.
 let trafficHistory = [];
+// newest-first list of observed health transitions.
 let healthEvents = [];
 
 // ------------------------------------------
 // Utility functions
 // ------------------------------------------
 
+/*
+ * setText: Set the text of an existing DOM element.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Set the text of an existing DOM element.
+ * Parameters:
+ *     id (IN) - DOM element identifier.
+ *     value (IN) - value to display or format.
+ * Returns: None.
+ */
 function setText(id, value) {
     document.getElementById(id).textContent = value;
 }
 
+/*
+ * formatNumber: Format a number with locale separators.
+ * Preconditions: Inputs have the expected types.
+ * Postconditions: Format a number with locale separators.
+ * Parameters:
+ *     value (IN) - value to display or format.
+ * Returns: Localized string.
+ */
 function formatNumber(value) {
     return Number(value).toLocaleString();
 }
 
+/*
+ * formatUptime: Convert elapsed seconds to hours, minutes and seconds.
+ * Preconditions: Inputs have the expected types.
+ * Postconditions: Convert elapsed seconds to hours, minutes and seconds.
+ * Parameters:
+ *     seconds (IN) - elapsed seconds.
+ * Returns: Formatted duration string.
+ */
 function formatUptime(seconds) {
     seconds = Math.max(0, Math.floor(seconds));
 
+    // whole elapsed hours.
     const hours = Math.floor(seconds / 3600);
+    // remaining whole minutes.
     const minutes = Math.floor((seconds % 3600) / 60);
+    // remaining seconds.
     const remaining = seconds % 60;
 
     return [hours, minutes, remaining]
@@ -44,7 +98,16 @@ function formatUptime(seconds) {
         .join(":");
 }
 
+/*
+ * formatAlgorithm: Map an algorithm identifier to its display name.
+ * Preconditions: Inputs have the expected types.
+ * Postconditions: Map an algorithm identifier to its display name.
+ * Parameters:
+ *     algorithm (IN) - routing identifier.
+ * Returns: Display name or original identifier.
+ */
 function formatAlgorithm(algorithm) {
+    // mapping from algorithm identifiers to labels.
     const names = {
         "round-robin": "Round Robin",
         "weighted-round-robin": "Weighted Round Robin",
@@ -54,11 +117,30 @@ function formatAlgorithm(algorithm) {
     return names[algorithm] || algorithm;
 }
 
+/*
+ * formatTime: Convert a timestamp to local display time.
+ * Preconditions: Inputs have the expected types.
+ * Postconditions: Convert a timestamp to local display time.
+ * Parameters:
+ *     timestamp (IN) - sample time in milliseconds or timestamp string as applicable.
+ * Returns: Localized time string.
+ */
 function formatTime(timestamp) {
     return new Date(timestamp).toLocaleTimeString();
 }
 
+/*
+ * createElement: Create a DOM element with optional class and text.
+ * Preconditions: Inputs have the expected types.
+ * Postconditions: Create a DOM element with optional class and text.
+ * Parameters:
+ *     tag (IN) - HTML element name.
+ *     className (IN) - optional CSS class.
+ *     text (IN) - optional text content.
+ * Returns: New DOM element.
+ */
 function createElement(tag, className, text) {
+    // newly created DOM element.
     const element = document.createElement(tag);
 
     if (className) {
@@ -72,6 +154,15 @@ function createElement(tag, className, text) {
     return element;
 }
 
+/*
+ * calculateShare: Calculate percentage of assigned requests, or zero for no traffic.
+ * Preconditions: Inputs have the expected types.
+ * Postconditions: Calculate percentage of assigned requests, or zero for no traffic.
+ * Parameters:
+ *     requests (IN) - assigned requests.
+ *     total (IN) - aggregate requests.
+ * Returns: Numeric percentage.
+ */
 function calculateShare(requests, total) {
     if (total <= 0) {
         return 0;
@@ -80,6 +171,15 @@ function calculateShare(requests, total) {
     return (requests / total) * 100;
 }
 
+/*
+ * showEmptyState: Replace a container with an empty-state message.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Replace a container with an empty-state message.
+ * Parameters:
+ *     container (IN/OUT) - DOM container to update.
+ *     message (IN) - display message.
+ * Returns: None.
+ */
 function showEmptyState(container, message) {
     container.replaceChildren(
         createElement("p", "empty-state", message)
@@ -90,7 +190,16 @@ function showEmptyState(container, message) {
 // Connection status
 // ------------------------------------------
 
+/*
+ * setConnectionStatus: Update connection indicator classes and label.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Update connection indicator classes and label.
+ * Parameters:
+ *     online (IN) - API availability flag.
+ * Returns: None.
+ */
 function setConnectionStatus(online) {
+    // connection status DOM element.
     const status = document.getElementById(
         "connection-status"
     );
@@ -110,16 +219,28 @@ function setConnectionStatus(online) {
 // Requests per second
 // ------------------------------------------
 
+/*
+ * calculateRequestRate: Compute assignment rate using successive observations and update baseline.
+ * Preconditions: Inputs have the expected types.
+ * Postconditions: Compute assignment rate using successive observations and update baseline.
+ * Parameters:
+ *     total (IN) - aggregate requests.
+ *     timestamp (IN) - sample time in milliseconds or timestamp string as applicable.
+ * Returns: Numeric rate or null if no valid prior sample.
+ */
 function calculateRequestRate(total, timestamp) {
+    // calculated requests per second or null.
     let rate = null;
 
     if (
         previousRequests !== null &&
         previousTimestamp !== null
     ) {
+        // time difference between valid samples in seconds.
         const elapsedSeconds =
             (timestamp - previousTimestamp) / 1000;
 
+        // increase in assigned requests between samples.
         const requestDifference =
             total - previousRequests;
 
@@ -141,6 +262,15 @@ function calculateRequestRate(total, timestamp) {
 // Global metrics
 // ------------------------------------------
 
+/*
+ * updateOverview: Update aggregate metrics and backend availability colors.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Update aggregate metrics and backend availability colors.
+ * Parameters:
+ *     stats (IN) - metrics API response.
+ *     rate (IN) - assignments per second or null.
+ * Returns: None.
+ */
 function updateOverview(stats, rate) {
     setText(
         "total-requests",
@@ -187,6 +317,7 @@ function updateOverview(stats, rate) {
         formatTime(stats.timestamp)
     );
 
+    // health summary element.
     const healthyMetric = document.getElementById(
         "healthy-backends"
     );
@@ -206,7 +337,17 @@ function updateOverview(stats, rate) {
 // Individual backend cards
 // ------------------------------------------
 
+/*
+ * createBackendStat: Build a labeled statistic element.
+ * Preconditions: Inputs have the expected types.
+ * Postconditions: Build a labeled statistic element.
+ * Parameters:
+ *     label (IN) - display label.
+ *     value (IN) - value to display or format.
+ * Returns: New statistic element.
+ */
 function createBackendStat(label, value) {
+    // individual statistic container.
     const stat = createElement("div", "backend-stat");
 
     stat.append(
@@ -226,22 +367,35 @@ function createBackendStat(label, value) {
     return stat;
 }
 
+/*
+ * createBackendCard: Build a backend card with counters and traffic share.
+ * Preconditions: Inputs have the expected types.
+ * Postconditions: Build a backend card with counters and traffic share.
+ * Parameters:
+ *     backend (IN) - individual backend statistics.
+ *     totalRequests (IN) - aggregate assigned requests.
+ * Returns: New backend article element.
+ */
 function createBackendCard(backend, totalRequests) {
+    // CSS class representing backend availability.
     const healthClass = backend.healthy
         ? "healthy"
         : "unhealthy";
 
+    // backend article element.
     const card = createElement(
         "article",
         `backend-card ${healthClass}`
     );
 
     // Backend name and address.
+    // backend identity and health header.
     const header = createElement(
         "div",
         "backend-header"
     );
 
+    // backend identity container.
     const identity = createElement("div");
 
     identity.append(
@@ -258,6 +412,7 @@ function createBackendCard(backend, totalRequests) {
         )
     );
 
+    // health label element.
     const badge = createElement(
         "span",
         `health-badge ${healthClass}`,
@@ -267,6 +422,7 @@ function createBackendCard(backend, totalRequests) {
     header.append(identity, badge);
 
     // Backend statistics.
+    // statistic container or decoded API payload.
     const stats = createElement(
         "div",
         "backend-stats"
@@ -295,11 +451,13 @@ function createBackendCard(backend, totalRequests) {
     );
 
     // Traffic share.
+    // percentage of assigned requests.
     const share = calculateShare(
         backend.total_requests,
         totalRequests
     );
 
+    // label and value above the share bar.
     const trafficLabel = createElement(
         "div",
         "traffic-label"
@@ -319,11 +477,13 @@ function createBackendCard(backend, totalRequests) {
         )
     );
 
+    // traffic share track.
     const progressBar = createElement(
         "div",
         "progress-bar"
     );
 
+    // colored portion of the traffic share bar.
     const progressFill = createElement(
         "div",
         "progress-fill"
@@ -343,7 +503,16 @@ function createBackendCard(backend, totalRequests) {
     return card;
 }
 
+/*
+ * updateBackendCards: Replace backend card contents from metrics.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Replace backend card contents from metrics.
+ * Parameters:
+ *     stats (IN) - metrics API response.
+ * Returns: None.
+ */
 function updateBackendCards(stats) {
+    // target DOM container.
     const container = document.getElementById(
         "backend-grid"
     );
@@ -357,6 +526,7 @@ function updateBackendCards(stats) {
         return;
     }
 
+    // detached collection of elements for one DOM update.
     const fragment = document.createDocumentFragment();
 
     for (const backend of stats.backends) {
@@ -375,7 +545,16 @@ function updateBackendCards(stats) {
 // Traffic distribution chart
 // ------------------------------------------
 
+/*
+ * updateDistributionChart: Render cumulative request shares.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Render cumulative request shares.
+ * Parameters:
+ *     stats (IN) - metrics API response.
+ * Returns: None.
+ */
 function updateDistributionChart(stats) {
+    // target DOM container.
     const container = document.getElementById(
         "distribution-chart"
     );
@@ -389,19 +568,23 @@ function updateDistributionChart(stats) {
         return;
     }
 
+    // detached collection of elements for one DOM update.
     const fragment = document.createDocumentFragment();
 
     for (const backend of stats.backends) {
+        // percentage of assigned requests.
         const share = calculateShare(
             backend.total_requests,
             stats.total_requests
         );
 
+        // distribution row element.
         const row = createElement(
             "div",
             "distribution-row"
         );
 
+        // distribution label container.
         const label = createElement(
             "div",
             "distribution-label"
@@ -421,11 +604,13 @@ function updateDistributionChart(stats) {
             )
         );
 
+        // distribution bar background.
         const track = createElement(
             "div",
             "distribution-track"
         );
 
+        // distribution bar foreground.
         const fill = createElement(
             "div",
             backend.healthy
@@ -449,6 +634,15 @@ function updateDistributionChart(stats) {
 // Historical traffic activity chart
 // ------------------------------------------
 
+/*
+ * updateTrafficHistory: Append a valid rate sample and limit history length.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Append a valid rate sample and limit history length.
+ * Parameters:
+ *     rate (IN) - assignments per second or null.
+ *     timestamp (IN) - sample time in milliseconds or timestamp string as applicable.
+ * Returns: None.
+ */
 function updateTrafficHistory(rate, timestamp) {
     if (rate === null) {
         return;
@@ -464,20 +658,32 @@ function updateTrafficHistory(rate, timestamp) {
     }
 }
 
+/*
+ * drawTrafficChart: Render current sample history onto the canvas.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Render current sample history onto the canvas.
+ * Parameters: None.
+ * Returns: None.
+ */
 function drawTrafficChart() {
+    // traffic chart drawing surface.
     const canvas = document.getElementById(
         "traffic-chart"
     );
 
+    // two-dimensional drawing context.
     const ctx = canvas.getContext("2d");
 
     if (!ctx) {
         return;
     }
 
+    // canvas width in pixels.
     const width = canvas.width;
+    // canvas height in pixels.
     const height = canvas.height;
 
+    // chart margins in pixels.
     const padding = {
         top: 20,
         right: 20,
@@ -485,9 +691,11 @@ function drawTrafficChart() {
         left: 50
     };
 
+    // usable plot width in pixels.
     const chartWidth =
         width - padding.left - padding.right;
 
+    // usable plot height in pixels.
     const chartHeight =
         height - padding.top - padding.bottom;
 
@@ -507,11 +715,13 @@ function drawTrafficChart() {
         return;
     }
 
+    // largest observed rate or minimum scale.
     const maxRate = Math.max(
         5,
         ...trafficHistory.map(sample => sample.rate)
     );
 
+    // rounded upper axis bound.
     const scaleMax = Math.ceil(maxRate / 5) * 5;
 
     // Horizontal grid lines.
@@ -519,8 +729,10 @@ function drawTrafficChart() {
     ctx.textAlign = "right";
 
     for (let i = 0; i <= 5; i++) {
+        // grid-line rate label.
         const value = (scaleMax / 5) * i;
 
+        // vertical plot coordinate.
         const y =
             padding.top +
             chartHeight -
@@ -544,8 +756,10 @@ function drawTrafficChart() {
     }
 
     // Convert rates to chart coordinates.
+    // sample positions in canvas coordinates.
     const points = trafficHistory.map(
         (sample, index) => {
+            // horizontal plot coordinate.
             const x =
                 padding.left +
                 (
@@ -553,6 +767,7 @@ function drawTrafficChart() {
                     Math.max(trafficHistory.length - 1, 1)
                 ) * chartWidth;
 
+            // vertical plot coordinate.
             const y =
                 padding.top +
                 chartHeight -
@@ -564,6 +779,7 @@ function drawTrafficChart() {
 
     // Filled area below the traffic line.
     if (points.length > 1) {
+        // area fill gradient.
         const gradient = ctx.createLinearGradient(
             0,
             padding.top,
@@ -618,6 +834,7 @@ function drawTrafficChart() {
     ctx.stroke();
 
     // Most recent sample indicator.
+    // most recent plotted point.
     const latest = points[points.length - 1];
 
     ctx.beginPath();
@@ -657,11 +874,21 @@ function drawTrafficChart() {
 // Health event history
 // ------------------------------------------
 
+/*
+ * detectHealthEvents: Compare observed backend health and retain recent changes.
+ * Preconditions: Inputs have the expected types.
+ * Postconditions: Compare observed backend health and retain recent changes.
+ * Parameters:
+ *     stats (IN) - metrics API response.
+ * Returns: None.
+ */
 function detectHealthEvents(stats) {
     for (const backend of stats.backends) {
+        // backend URL used as lookup key.
         const key = backend.url;
 
         if (backendHealth.has(key)) {
+            // previously observed health flag.
             const previous = backendHealth.get(key);
 
             if (previous !== backend.healthy) {
@@ -685,7 +912,15 @@ function detectHealthEvents(stats) {
     healthEvents = healthEvents.slice(0, MAX_EVENTS);
 }
 
+/*
+ * renderHealthEvents: Render current browser-local health events.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Render current browser-local health events.
+ * Parameters: None.
+ * Returns: None.
+ */
 function renderHealthEvents() {
+    // target DOM container.
     const container = document.getElementById(
         "event-list"
     );
@@ -699,9 +934,11 @@ function renderHealthEvents() {
         return;
     }
 
+    // detached collection of elements for one DOM update.
     const fragment = document.createDocumentFragment();
 
     for (const event of healthEvents) {
+        // health event row.
         const item = createElement(
             "div",
             `event-item ${event.type}`
@@ -736,7 +973,16 @@ function renderHealthEvents() {
 // Main dashboard update
 // ------------------------------------------
 
+/*
+ * updateDashboard: Update all panels and reset history when a restart is detected.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Update all panels and reset history when a restart is detected.
+ * Parameters:
+ *     stats (IN) - metrics API response.
+ * Returns: None.
+ */
 function updateDashboard(stats) {
+    // API observation time in milliseconds.
     const timestamp = new Date(
         stats.timestamp
     ).getTime();
@@ -760,6 +1006,7 @@ function updateDashboard(stats) {
 
     previousUptime = stats.uptime_seconds;
 
+    // calculated requests per second or null.
     const rate = calculateRequestRate(
         stats.total_requests,
         timestamp
@@ -780,15 +1027,25 @@ function updateDashboard(stats) {
 // Fetch live statistics
 // ------------------------------------------
 
+/*
+ * fetchStats: Fetch the API with timeout and update connection status.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Fetch the API with timeout and update connection status.
+ * Parameters: None.
+ * Returns: Promise resolving after the fetch attempt.
+ */
 async function fetchStats() {
+    // abort controller for the fetch request.
     const controller = new AbortController();
 
+    // timer aborting a slow request.
     const timeout = setTimeout(
         () => controller.abort(),
         3000
     );
 
     try {
+        // HTTP response from the metrics API.
         const response = await fetch(API_URL, {
             method: "GET",
             cache: "no-store",
@@ -801,6 +1058,7 @@ async function fetchStats() {
             );
         }
 
+        // statistic container or decoded API payload.
         const stats = await response.json();
 
         updateDashboard(stats);
@@ -826,6 +1084,13 @@ async function fetchStats() {
 // Dashboard initialization
 // ------------------------------------------
 
+/*
+ * pollStats: Schedule the next fetch after the current fetch completes.
+ * Preconditions: Required dashboard elements exist.
+ * Postconditions: Schedule the next fetch after the current fetch completes.
+ * Parameters: None.
+ * Returns: Promise resolving after scheduling the next poll.
+ */
 async function pollStats() {
     await fetchStats();
 
